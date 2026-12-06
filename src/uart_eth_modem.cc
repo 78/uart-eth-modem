@@ -433,6 +433,13 @@ void UartEthModem::SetDebug(bool enabled) {
     debug_enabled_.store(enabled);
 }
 
+void UartEthModem::SetIdleTimeoutMs(uint32_t timeout_ms) {
+    int64_t clamped = static_cast<int64_t>(timeout_ms);
+    if (clamped < kMinIdleTimeoutMs) clamped = kMinIdleTimeoutMs;
+    if (clamped > kMaxIdleTimeoutMs) clamped = kMaxIdleTimeoutMs;
+    idle_timeout_ms_.store(clamped);
+}
+
 std::string UartEthModem::GetImei() {
     if (imei_.empty()) {
         std::string resp;

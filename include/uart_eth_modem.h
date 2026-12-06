@@ -250,6 +250,17 @@ public:
      */
     void SetDebug(bool enabled);
 
+    /**
+     * @brief Configure the Active -> PendingIdle inactivity timeout.
+     *
+     * Use a larger value (default 500 ms) during active voice/HTTP transfers to
+     * avoid repeated MRDY/SRDY wakeup handshakes, and a shorter value (e.g.
+     * 60 ms) in low-power standby so brief AT/URC bursts release UHCI DMA and
+     * light sleep promptly. Clamped to [20, 5000] ms.
+     */
+    void SetIdleTimeoutMs(uint32_t timeout_ms);
+    uint32_t GetIdleTimeoutMs() const { return static_cast<uint32_t>(idle_timeout_ms_.load()); }
+
     // Modem information getters
     std::string GetImei();
     std::string GetImsi();
@@ -528,6 +539,9 @@ private:
     std::atomic<WorkingState> working_state_{WorkingState::Idle};
     int64_t last_activity_time_us_{0};
     static constexpr int64_t kIdleTimeoutMs = 500;
+    static constexpr int64_t kMinIdleTimeoutMs = 20;
+    static constexpr int64_t kMaxIdleTimeoutMs = 5000;
+    std::atomic<int64_t> idle_timeout_ms_{kIdleTimeoutMs};
     static constexpr int64_t kAckTimeoutMs = 100;
     static constexpr int64_t kAckPulseUs = 50;
 
@@ -545,7 +559,7 @@ private:
 
     // AT response handling
     std::string at_command_response_;
-    bool waiting_for_at_response_ = false;
+    std::atomic<bool> waiting_for_at_response_{false};
 
     // Callback
     UartEthModemEventCallback network_event_callback_;

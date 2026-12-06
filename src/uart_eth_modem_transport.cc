@@ -225,11 +225,16 @@ TickType_t UartEthModem::CalculateNextTimeout() {
     }
 
     if (state == WorkingState::Active) {
+        const int64_t timeout_ms = idle_timeout_ms_.load();
+        // Never spin or enter PendingIdle while waiting for an in-flight AT reply.
+        if (waiting_for_at_response_.load()) {
+            return pdMS_TO_TICKS(timeout_ms);
+        }
         // In active state, calculate remaining time until idle timeout
         int64_t now_us = esp_timer_get_time();
         int64_t elapsed_us = now_us - last_activity_time_us_;
         int64_t elapsed_ms = elapsed_us / 1000;
-        int64_t remaining_ms = kIdleTimeoutMs - elapsed_ms;
+        int64_t remaining_ms = timeout_ms - elapsed_ms;
 
         if (remaining_ms <= 0) {
             return 0;  // Already timed out
@@ -482,8 +487,11 @@ void UartEthModem::HandleIdleTimeout() {
             EnterActiveState();
         }
     } else if (state == WorkingState::Active) {
+        // Keep the link awake until an in-flight AT command finishes receiving its reply.
+        if (waiting_for_at_response_.load()) return;
         // A short wakeup may only be for deferred RX recycling.
-        if (esp_timer_get_time() - last_activity_time_us_ < kIdleTimeoutMs * 1000) return;
+        const int64_t timeout_ms = idle_timeout_ms_.load();
+        if (esp_timer_get_time() - last_activity_time_us_ < timeout_ms * 1000) return;
         // Timeout in active state, enter pending idle
         if (debug_enabled_.load()) {
             ESP_LOGI(kTag, "Idle timeout, entering pending idle state");
