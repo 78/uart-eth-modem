@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.2] - 2026-12-12
+- 新增 `SetIdleTimeoutMs()` / `GetIdleTimeoutMs()`，支持配置 Active → PendingIdle 空闲超时（默认 500 ms，限制在 `[20, 5000]` ms），低功耗待机时可缩短超时以更快释放 MRDY 与 UHCI DMA。
+- 将 `waiting_for_at_response_` 改为原子变量，在 AT 命令等待回复期间保护链路不进入 PendingIdle。
+
+## [0.7.1] - 2026-10-15
+- 升级 `78/uart-uhci` 依赖至 `^0.4.1`。
+
 ## [0.7.0] - 2026-09-18
 - 依赖 UHCI `^0.4.0`，保持 `iot_eth ^1.1.0` 和 ESP-IDF `>=6.0.1`。
 - 新增独立 `UartEthTxPool`，固定槽位分别管理发送任务和等待者的所有权；同步超时不会释放仍在使用的内存。`Config::tx_queue_depth` 默认 32，`use_psram` 默认 false；需要 PSRAM 的产品显式设为 true，分配失败不跨堆回退。
