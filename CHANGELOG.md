@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.4] - 2026-12-19
+- 移除 0.7.3 引入的 `PendingIdle` 两轮 MRDY 重试与 stall 锁存状态机（`GetIdleRetryCount()`、`GetIdleStallCount()`、`IsIdleStalled()`），避免 2 s 首档重试与模组 `AT+ECSCLKEX=1,3,30` 的 3 s 休眠延迟冲突；保留 `GetWorkingState()`、`EnterPendingIdleState()` 清除 `kEventActiveState` 及 `HandleSrdyHigh()` 电平复核。
+- 使用有符号 32 位差值计算 `last_activity_time_us_` 超时，修复双核并发更新时间戳时无符号减法下溢导致误入 `PendingIdle` 的问题。
+
 ## [0.7.3] - 2026-12-19
 - Retry a stalled MRDY/SRDY idle handshake twice with RX running, then expose the persistent stall to the owner. Ignore stale SRDY-high events and clear the previous active acknowledgement.
 - Add non-waking working-state and idle recovery counters. Use atomic activity timestamps across TX/RX.

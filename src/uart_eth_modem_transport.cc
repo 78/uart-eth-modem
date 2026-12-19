@@ -232,11 +232,13 @@ TickType_t UartEthModem::CalculateNextTimeout() {
         if (waiting_for_at_response_.load()) {
             return pdMS_TO_TICKS(timeout_ms);
         }
-        // In active state, calculate remaining time until idle timeout
-        int64_t now_us = esp_timer_get_time();
-        uint32_t elapsed_us = static_cast<uint32_t>(now_us) - last_activity_time_us_.load();
-        int64_t elapsed_ms = elapsed_us / 1000;
-        int64_t remaining_ms = timeout_ms - elapsed_ms;
+        // In active state, calculate remaining time until idle timeout.
+        // Signed 32-bit delta handles wraparound and guards against a concurrent
+        // TX timestamp slightly ahead of now_us on the other core.
+        const uint32_t now_us = static_cast<uint32_t>(esp_timer_get_time());
+        const int32_t elapsed_us = static_cast<int32_t>(now_us - last_activity_time_us_.load());
+        const int64_t elapsed_ms = elapsed_us > 0 ? elapsed_us / 1000 : 0;
+        const int64_t remaining_ms = timeout_ms - elapsed_ms;
 
         if (remaining_ms <= 0) {
             return 0;  // Already timed out
@@ -246,7 +248,7 @@ TickType_t UartEthModem::CalculateNextTimeout() {
 
     if (state == WorkingState::PendingIdle) {
         // In pending idle state, check SRDY periodically
-        return pdMS_TO_TICKS(idle_attempt_ ? 100 : 10);
+        return pdMS_TO_TICKS(10);  // Check every 10ms
     }
 
     return portMAX_DELAY;
@@ -264,7 +266,6 @@ void UartEthModem::HandleEvent(const Event& event) {
 
     switch (event.type) {
         case EventType::TxRequest: {
-            ResetIdleHandshake();
             // Master wants to send data
             WorkingState state = working_state_.load();
             if (state == WorkingState::Idle || state == WorkingState::PendingIdle) {
@@ -313,7 +314,6 @@ void UartEthModem::HandleRxData(UartUhci::RxBuffer* buffer) {
     // A queued frame may outlive StopReceive. Process and return it before
     // attempting to remount the RX ring.
 
-    ResetIdleHandshake();
     // Update activity time
     last_activity_time_us_ = static_cast<uint32_t>(esp_timer_get_time());
 
@@ -495,7 +495,9 @@ void UartEthModem::HandleIdleTimeout() {
         if (waiting_for_at_response_.load()) return;
         // A short wakeup may only be for deferred RX recycling.
         const int64_t timeout_ms = idle_timeout_ms_.load();
-        if (static_cast<uint32_t>(esp_timer_get_time()) - last_activity_time_us_.load() < timeout_ms * 1000) return;
+        const int32_t elapsed_us = static_cast<int32_t>(
+            static_cast<uint32_t>(esp_timer_get_time()) - last_activity_time_us_.load());
+        if (elapsed_us < timeout_ms * 1000) return;
         // Timeout in active state, enter pending idle
         if (debug_enabled_.load()) {
             ESP_LOGI(kTag, "Idle timeout, entering pending idle state");
@@ -508,23 +510,9 @@ void UartEthModem::HandleIdleTimeout() {
                 ESP_LOGI(kTag, "Slave is idle, entering idle state");
             }
             EnterIdleState();
-        } else if (!stop_flag_.load() && !waiting_for_at_response_.load()) {
-            // Never force DMA off while the peer is busy. Reassert MRDY via
-            // Active, then let the normal inactivity guard release it again.
-            constexpr int64_t deadlines_us[] = {2000000, 8000000, 30000000};
-            if (idle_stalled_.load() ||
-                esp_timer_get_time() - pending_idle_since_us_ < deadlines_us[idle_attempt_]) return;
-            if (idle_attempt_ < 2) {
-                ++idle_attempt_;
-                ++idle_retries_;
-                ConfigureSrdyInterrupt(kSrdyInterruptForAck);
-                EnterActiveState();
-            } else {
-                ++idle_stalls_;
-                idle_stalled_.store(true);
-                ESP_LOGW(kTag, "SRDY still low after two idle retries");
-            }
         }
+        // If SRDY is still low, slave has data to send
+        // Stay in pending idle and wait for SRDY high event
     }
 }
 
@@ -606,7 +594,6 @@ void UartEthModem::EnterPendingIdleState() {
 
     // Do not let a TX request accept the previous Active acknowledgement.
     xEventGroupClearBits(event_group_, kEventActiveState);
-    pending_idle_since_us_ = esp_timer_get_time();
     // Set MRDY high (not busy, allow slave to sleep)
     SetMrdy(MrdyLevel::High);
 
@@ -618,7 +605,6 @@ void UartEthModem::EnterPendingIdleState() {
 void UartEthModem::EnterIdleState() {
     ESP_LOGD(kTag, "Entering idle state");
 
-    ResetIdleHandshake();
     // Clear active state bit (DMA will be stopped)
     xEventGroupClearBits(event_group_, kEventActiveState);
 

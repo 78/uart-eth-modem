@@ -261,14 +261,8 @@ public:
     void SetIdleTimeoutMs(uint32_t timeout_ms);
     uint32_t GetIdleTimeoutMs() const { return static_cast<uint32_t>(idle_timeout_ms_.load()); }
 
-    // Snapshots require no AT traffic. Counters persist across Stop/Start.
+    // Non-waking snapshot of the transport working state (no AT traffic).
     WorkingState GetWorkingState() const { return working_state_.load(); }
-    uint32_t GetIdleRetryCount() const { return idle_retries_.load(); }
-    uint32_t GetIdleStallCount() const { return idle_stalls_.load(); }
-    bool IsIdleStalled() const {
-        return idle_stalled_.load() && working_state_.load() == WorkingState::PendingIdle &&
-               !waiting_for_at_response_.load() && !stop_flag_.load();
-    }
 
     // Modem information getters
     std::string GetImei();
@@ -427,10 +421,6 @@ private:
     void HandleSrdyHigh();
     void HandleRxData(UartUhci::RxBuffer* buffer);
     void HandleIdleTimeout();
-    void ResetIdleHandshake() {
-        idle_attempt_ = 0;
-        idle_stalled_.store(false);
-    }
 
     // Working state machine
     void EnterPendingActiveState();  // Master initiates wakeup, wait for slave
@@ -550,12 +540,8 @@ private:
 
     // Working state machine
     std::atomic<WorkingState> working_state_{WorkingState::Idle};
-    // Main task owns handshake timing. TX and RX share the activity timestamp.
+    // Shared between TX and Main tasks (32-bit atomic to stay lock-free on 32-bit targets).
     std::atomic<uint32_t> last_activity_time_us_{0};
-    int64_t pending_idle_since_us_ = 0;
-    unsigned idle_attempt_ = 0;
-    std::atomic<uint32_t> idle_retries_{0}, idle_stalls_{0};
-    std::atomic<bool> idle_stalled_{false};
     static constexpr int64_t kIdleTimeoutMs = 500;
     static constexpr int64_t kMinIdleTimeoutMs = 20;
     static constexpr int64_t kMaxIdleTimeoutMs = 5000;
