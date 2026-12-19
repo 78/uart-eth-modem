@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.3] - 2026-12-19
+- Retry a stalled MRDY/SRDY idle handshake twice with RX running, then expose the persistent stall to the owner. Ignore stale SRDY-high events and clear the previous active acknowledgement.
+- Add non-waking working-state and idle recovery counters. Use atomic activity timestamps across TX/RX.
+
 ## [0.7.2] - 2026-12-12
 - 新增 `SetIdleTimeoutMs()` / `GetIdleTimeoutMs()`，支持配置 Active → PendingIdle 空闲超时（默认 500 ms，限制在 `[20, 5000]` ms），低功耗待机时可缩短超时以更快释放 MRDY 与 UHCI DMA。
 - 将 `waiting_for_at_response_` 改为原子变量，在 AT 命令等待回复期间保护链路不进入 PendingIdle。

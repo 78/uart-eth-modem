@@ -186,3 +186,14 @@ AT 波特率检测失败、SIM 查询通信超时/错误仍触发初始化失败
 | `checksum` | 8 bits | `((sum>>8) ^ sum ^ 0x03) & 0xFF`，`sum = raw[0]+raw[1]+raw[2]` |
 
 握手帧（`kHandshakeRequest` / `kHandshakeAck`）也以 Ethernet 类型承载。
+
+### Idle handshake recovery (0.7.3)
+
+When SRDY stays low without traffic, the driver retries the ordinary MRDY handshake
+after 2 s and 8 s of successive pending idle waits. It keeps RX running throughout.
+After a further 30 s it latches a stall for the owner to handle on its control task.
+Use `IsIdleStalled()` to recheck before scheduling recovery. New TX/RX traffic
+or entering idle resets the attempt budget. A persistent low line must not be
+treated as permission to switch off RX. `GetWorkingState()`, `GetIdleRetryCount()`
+and `GetIdleStallCount()` read local state only. Run `python3 tests/run_idle_tests.py`
+for timeout, wraparound, stale GPIO edge, AT and stop guard coverage.
